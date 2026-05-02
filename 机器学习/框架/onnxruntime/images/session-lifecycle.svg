@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="620" viewBox="0 0 860 620" role="img" aria-labelledby="title desc">
+  <title id="title">ONNX Runtime session lifecycle</title>
+  <desc id="desc">Session options, session creation, model loading, provider registration, initialization, graph transformation, resolve, and execution planning.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#374151"/>
+    </marker>
+    <style>
+      .box { fill: #f8fafc; stroke: #334155; stroke-width: 1.5; rx: 8; }
+      .key { fill: #ecfeff; stroke: #0891b2; stroke-width: 1.8; rx: 8; }
+      .text { font-family: "Segoe UI", Arial, sans-serif; font-size: 16px; fill: #111827; }
+      .edge { stroke: #374151; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <g transform="translate(300,24)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">SessionOptions</text>
+  </g>
+  <g transform="translate(300,84)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">InferenceSession</text>
+  </g>
+  <g transform="translate(300,144)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">Load model</text>
+  </g>
+  <g transform="translate(300,204)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">Register EPs</text>
+  </g>
+  <g transform="translate(300,264)">
+    <rect width="260" height="46" class="key"/><text x="130" y="29" text-anchor="middle" class="text">Initialize()</text>
+  </g>
+  <g transform="translate(300,324)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">Create SessionState</text>
+  </g>
+  <g transform="translate(300,384)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">Register kernel registries</text>
+  </g>
+  <g transform="translate(300,444)">
+    <rect width="260" height="46" class="box"/><text x="130" y="29" text-anchor="middle" class="text">Add graph transformers</text>
+  </g>
+  <g transform="translate(300,504)">
+    <rect width="260" height="46" class="key"/><text x="130" y="29" text-anchor="middle" class="text">TransformGraph</text>
+  </g>
+  <g transform="translate(45,504)">
+    <rect width="190" height="46" class="box"/><text x="95" y="29" text-anchor="middle" class="text">graph.Resolve</text>
+  </g>
+  <g transform="translate(625,504)">
+    <rect width="190" height="46" class="box"/><text x="95" y="29" text-anchor="middle" class="text">Execution plan</text>
+  </g>
+  <path d="M430 70 L430 84" class="edge"/><path d="M430 130 L430 144" class="edge"/>
+  <path d="M430 190 L430 204" class="edge"/><path d="M430 250 L430 264" class="edge"/>
+  <path d="M430 310 L430 324" class="edge"/><path d="M430 370 L430 384" class="edge"/>
+  <path d="M430 430 L430 444" class="edge"/><path d="M430 490 L430 504" class="edge"/>
+  <path d="M300 527 L235 527" class="edge"/><path d="M560 527 L625 527" class="edge"/>
+</svg>
