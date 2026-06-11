@@ -30,6 +30,29 @@ def md(source: str) -> nbformat.NotebookNode:
     return nbformat.v4.new_markdown_cell(dedent(source).strip() + "\n")
 
 
+def experiment(title: str, focus: str, implication: str) -> nbformat.NotebookNode:
+    return md(
+        f"""
+        ## {title}
+
+        **实验目的**
+
+        通过可运行的最小示例理解{focus}，并把公式或 API 行为与实际张量结果对应起来。
+        本节不只检查代码能否运行，还要确认 shape、dtype、数值误差和边界条件是否符合预期。
+
+        **观察重点**
+
+        运行代码时重点比较输入输出、参考实现和框架实现，留意打印出的维度、误差与图节点。
+        修改一组输入规模或参数后再次执行，观察哪些结论保持不变，哪些行为依赖具体配置。
+
+        **结果解读**
+
+        实验结果用于说明{implication}。若结果与预期不一致，应先检查轴、广播、数据类型和
+        算子属性，再判断是否属于后端实现差异；部署时不能只依据一次数值相等就推断所有输入都安全。
+        """
+    )
+
+
 def code(source: str) -> nbformat.NotebookNode:
     return nbformat.v4.new_code_cell(dedent(source).strip() + "\n")
 
@@ -104,13 +127,11 @@ ELEMENTWISE_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md(
-        """
-        ## NumPy：广播规则与参考计算
-
-        两个 shape 从尾维开始对齐；对应维度相等、其中一个为 1，或维度缺失时才可广播。
-        `np.broadcast_shapes` 可以直接验证 shape 合法性。
-        """
+    experiment(
+        "NumPy：广播规则与参考计算",
+        "NumPy 逐元素运算的尾维广播规则和参考输出",
+        "两个 shape 从尾维开始对齐；对应维度相等、其中一个为 1，或维度缺失时才可广播。"
+        " `np.broadcast_shapes` 可直接验证合法性，实际输出则作为后续框架对照的基准",
     ),
     code(
         """
@@ -135,7 +156,7 @@ ELEMENTWISE_CELLS = (
         {name: value.shape for name, value in numpy_outputs.items()}
         """
     ),
-    md("## PyTorch：数值对照与梯度"),
+    experiment("PyTorch：数值对照与梯度", "逐元素算子的前向数值和自动微分", "相同表达式既要保证前向结果一致，也要确认梯度沿广播维正确累积"),
     code(
         """
         x = torch.tensor(x_np, requires_grad=True)
@@ -163,7 +184,7 @@ ELEMENTWISE_CELLS = (
         print("x.grad shape:", x.grad.shape, "bias.grad:", bias.grad)
         """
     ),
-    md("## ONNX：导出节点与 ONNX Runtime 对照"),
+    experiment("ONNX：导出节点与 ONNX Runtime 对照", "逐元素表达式的 ONNX 导出和运行时执行", "导出后的节点组合应保留原计算语义，ONNX Runtime 输出也应落在允许误差内"),
     code(
         """
         model_path = export_torch_model(
@@ -184,7 +205,7 @@ ELEMENTWISE_CELLS = (
             np.testing.assert_allclose(expected.detach().numpy(), actual, rtol=1e-5, atol=1e-6)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "广播逐元素计算的延迟与内存访问特征", "简单算子的瓶颈往往来自 shape 扩展、dtype 转换和内存带宽，而不是算术本身"),
     code(
         """
         timing = benchmark(lambda: x_np + bias_np, warmup=5, iterations=50)
@@ -214,7 +235,7 @@ REDUCTION_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：axes 与 keepdims"),
+    experiment("NumPy：axes 与 keepdims", "归约轴、保留维度以及低精度累加", "axes 决定被消去的维度，keepdims 影响后续广播，累加精度则影响长序列误差"),
     code(
         """
         x_np = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
@@ -231,7 +252,7 @@ REDUCTION_CELLS = (
         print("float16 accumulation:", sum_fp16, "float32 accumulation:", sum_fp32)
         """
     ),
-    md("## PyTorch：Reduce 与离散输出"),
+    experiment("PyTorch：Reduce 与离散输出", "连续归约和 ArgMax 等离散输出的差异", "求和与均值可参与梯度传播，而索引类结果通常用于控制或选择而非连续优化"),
     code(
         """
         x = torch.tensor(x_np)
@@ -252,7 +273,7 @@ REDUCTION_CELLS = (
         print("ArgMax is discrete and has no useful gradient.")
         """
     ),
-    md("## ONNX：ReduceSum、ReduceMean、ReduceMax 与 ArgMax"),
+    experiment("ONNX：ReduceSum、ReduceMean、ReduceMax 与 ArgMax", "归约算子的 ONNX 属性、输入轴和输出形状", "opset 差异会改变 axes 的表达方式，部署前必须按实际模型检查节点定义"),
     code(
         """
         model_path = export_torch_model(
@@ -272,7 +293,7 @@ REDUCTION_CELLS = (
             np.testing.assert_allclose(expected.numpy(), actual, rtol=1e-5, atol=1e-6)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "归约算子的并行方式和累加稳定性", "归约需要跨元素同步，性能与误差都受归约长度、数据布局和累加 dtype 影响"),
     code(
         """
         print(benchmark(lambda: x_np.sum(axis=(1, 2)), warmup=5, iterations=50))
@@ -301,7 +322,7 @@ INDEXING_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：Gather、Slice、Concat 与 Pad"),
+    experiment("NumPy：Gather、Slice、Concat 与 Pad", "索引、切片、拼接和填充的 shape 变化", "组合算子的核心风险是索引边界、轴含义和拼接前后维度契约"),
     code(
         """
         x_np = np.arange(8, dtype=np.float32).reshape(2, 4)
@@ -320,7 +341,7 @@ INDEXING_CELLS = (
             print("expected out-of-range failure:", exc)
         """
     ),
-    md("## PyTorch：Scatter 冲突与组合"),
+    experiment("PyTorch：Scatter 冲突与组合", "Scatter 写入冲突以及索引组合行为", "多个索引指向同一位置时需要明确覆盖或归约语义，否则不同实现可能产生意外结果"),
     code(
         """
         x = torch.tensor(x_np)
@@ -347,7 +368,7 @@ INDEXING_CELLS = (
         print("duplicate Scatter last-write behavior:", torch.zeros(1, 3).scatter(1, duplicate_index, duplicate_values))
         """
     ),
-    md("## ONNX：索引与组合节点"),
+    experiment("ONNX：索引与组合节点", "索引与张量组合操作在 ONNX 图中的节点表达", "动态索引和动态 shape 会增加图优化难度，节点序列应与原框架的轴语义一致"),
     code(
         """
         model_path = export_torch_model(
@@ -367,7 +388,7 @@ INDEXING_CELLS = (
             np.testing.assert_allclose(expected.numpy(), actual)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "非连续访存和张量重排的部署成本", "Gather、Scatter 和 Pad 常受内存访问模式限制，节点本身轻量并不代表端到端开销很小"),
     code(
         """
         print(benchmark(lambda: np.take_along_axis(x_np, index_np, axis=1), warmup=5, iterations=50))
@@ -396,7 +417,7 @@ LOSS_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：稳定的 CrossEntropy 与 logsumexp"),
+    experiment("NumPy：稳定的 CrossEntropy 与 logsumexp", "交叉熵和 logsumexp 的数值稳定写法", "减去最大值不会改变归一化概率，却能避免指数溢出并提高大幅值 logits 的可靠性"),
     code(
         """
         def stable_cross_entropy(logits, targets):
@@ -415,7 +436,7 @@ LOSS_CELLS = (
         assert np.isfinite(stable_value)
         """
     ),
-    md("## PyTorch：CrossEntropy、BCE、MSE、KLDiv 与 backward"),
+    experiment("PyTorch：CrossEntropy、BCE、MSE、KLDiv 与 backward", "常见损失函数的输入约定、归约方式和梯度", "损失值相近不代表语义相同，target 编码、log 概率约定和 reduction 都会改变优化信号"),
     code(
         """
         logits = torch.tensor(logits_np, requires_grad=True)
@@ -440,7 +461,7 @@ LOSS_CELLS = (
         print("CE gradient:", logits.grad)
         """
     ),
-    md("## ONNX：SoftmaxCrossEntropyLoss 标准节点"),
+    experiment("ONNX：SoftmaxCrossEntropyLoss 标准节点", "损失函数在 ONNX 训练图中的标准表示", "标准节点能够表达前向损失，但实际推理部署通常会裁剪训练专用的 loss 与梯度路径"),
     code(
         """
         import onnx
@@ -466,7 +487,7 @@ LOSS_CELLS = (
         np.testing.assert_allclose(ort_loss, ce.detach().numpy(), rtol=1e-5, atol=1e-6)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "损失函数与推理图边界的关系", "训练期数值稳定技巧仍会影响推理前后处理，但 loss 和 backward 通常不属于线上推理图"),
     code(
         """
         print(benchmark(lambda: stable_cross_entropy(logits_np, targets_np), warmup=5, iterations=50))
@@ -495,7 +516,7 @@ VISION_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：IoU 与 NonMaxSuppression"),
+    experiment("NumPy：IoU 与 NonMaxSuppression", "检测后处理中的 IoU 计算与 NMS 筛选流程", "坐标格式、面积定义、阈值比较和排序稳定性共同决定最终保留的检测框"),
     code(
         """
         def iou(box, boxes):
@@ -525,7 +546,7 @@ VISION_CELLS = (
         print("keep:", expected_keep)
         """
     ),
-    md("## PyTorch：基础实现与 torchvision 可选对照"),
+    experiment("PyTorch：基础实现与 torchvision 可选对照", "视觉算子的基础实现和 torchvision 对照", "参考实现可用于验证语义，优化库实现则用于评估真实后端支持与性能差异"),
     code(
         """
         if CAPS["torchvision"]:
@@ -541,7 +562,7 @@ VISION_CELLS = (
         print("PyTorch Resize:", resized)
         """
     ),
-    md("## ONNX：NonMaxSuppression、RoiAlign 与 Resize 标准图"),
+    experiment("ONNX：NonMaxSuppression、RoiAlign 与 Resize 标准图", "检测与视觉算子的 ONNX 标准节点", "坐标变换模式、采样规则和输入布局必须显式一致，否则图可运行但结果仍可能偏移"),
     code(
         """
         import onnx
@@ -605,7 +626,7 @@ VISION_CELLS = (
         print({"NMS": selected, "RoiAlign": roi_output, "Resize": resize_output})
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "视觉后处理的坐标约定与后端覆盖", "NMS、RoiAlign 和 Resize 的参数细节比节点名称更重要，应结合目标运行时逐项验证"),
     code(
         """
         print("NMS tie scores may produce a different valid order; compare selected sets.")
@@ -634,7 +655,7 @@ PRECISION_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：范围、舍入与 catastrophic cancellation"),
+    experiment("NumPy：范围、舍入与 catastrophic cancellation", "浮点格式的范围、有效精度和消减误差", "低精度节省存储和带宽，但小差值、大累加和极端数值更容易暴露舍入问题"),
     code(
         """
         for dtype in (np.float32, np.float16):
@@ -653,7 +674,7 @@ PRECISION_CELLS = (
         print("FP16 sum:", values.sum(dtype=np.float16), "FP32 accumulator:", values.sum(dtype=np.float32))
         """
     ),
-    md("## PyTorch：FP32、FP16 与 BF16"),
+    experiment("PyTorch：FP32、FP16 与 BF16", "FP32、FP16、BF16 和整数表示的数值差异", "FP16 与 BF16 在范围和尾数精度上取舍不同，选择 dtype 要结合算子敏感度而非只看位宽"),
     code(
         """
         source = torch.linspace(-4, 4, 17)
@@ -674,7 +695,7 @@ PRECISION_CELLS = (
         print(compare_outputs(source.numpy(), restored))
         """
     ),
-    md("## ONNX：QuantizeLinear / DequantizeLinear"),
+    experiment("ONNX：QuantizeLinear / DequantizeLinear", "ONNX QDQ 节点的 scale、zero point 和舍入行为", "量化参数定义了实数与整数域的映射，错误的轴或 dtype 会系统性改变模型输出"),
     code(
         """
         import onnx
@@ -703,7 +724,7 @@ PRECISION_CELLS = (
         print(onnx_node_types(model_path), compare_outputs(source.numpy(), ort_restored))
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "低精度内核、累加器和转换开销", "低精度只有在后端存在匹配内核并减少数据搬运时才可能加速，频繁转换会抵消收益"),
     code(
         """
         print("BF16 keeps FP32-like exponent range but fewer mantissa bits; FP16 has more mantissa bits but much less range.")
@@ -732,7 +753,7 @@ PTQ_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：QDQ 参考实现"),
+    experiment("NumPy：QDQ 参考实现", "线性量化、饱和、舍入和反量化的完整链路", "QDQ 误差由量化范围和步长共同决定，异常值可能放大多数普通值的量化误差"),
     code(
         """
         def qdq(x, scale, zero_point=0):
@@ -745,7 +766,7 @@ PTQ_CELLS = (
         print("scale:", scale, compare_outputs(calibration, restored))
         """
     ),
-    md("## PyTorch：导出小型 MLP"),
+    experiment("PyTorch：导出小型 MLP", "量化前浮点基线模型的导出和输出记录", "可靠的 PTQ 对比需要固定输入与浮点基线，否则无法区分量化误差和模型执行差异"),
     code(
         """
         class TinyMLP(torch.nn.Module):
@@ -773,7 +794,7 @@ PTQ_CELLS = (
         print(onnx_node_types(fp32_path))
         """
     ),
-    md("## ONNX Runtime：quantize_dynamic、quantize_static 与 QDQ"),
+    experiment("ONNX Runtime：quantize_dynamic、quantize_static 与 QDQ", "动态量化、静态校准和 QDQ 图的差别", "三种路径对权重、激活和校准数据的处理不同，应同时比较图结构、误差、体积和延迟"),
     code(
         """
         import logging
@@ -838,7 +859,7 @@ PTQ_CELLS = (
         print(results)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "PTQ 模型的精度、大小和运行时性能权衡", "模型变小不保证延迟下降，最终收益取决于量化覆盖率、数据代表性和目标 CPU 的整数内核"),
     code(
         """
         fp32_timing = benchmark(lambda: run_ort(fp32_path, {"x": sample.numpy()}), warmup=2, iterations=10)
@@ -868,7 +889,7 @@ QAT_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：observer 与 FakeQuant"),
+    experiment("NumPy：observer 与 FakeQuant", "observer 统计范围和 FakeQuant 模拟量化误差", "observer 的范围估计决定训练时注入的噪声，过宽或过窄都会影响可学习的补偿效果"),
     code(
         """
         def observer(x):
@@ -885,7 +906,7 @@ QAT_CELLS = (
         print(fake_quant_numpy(values, observed_scale))
         """
     ),
-    md("## PyTorch：STE FakeQuant 与短 QAT"),
+    experiment("PyTorch：STE FakeQuant 与短 QAT", "直通估计器如何让 FakeQuant 参与短程量化感知训练", "前向模拟离散量化、反向近似传递梯度，使权重能够适应部署时的有限精度"),
     code(
         """
         class StraightThroughRound(torch.autograd.Function):
@@ -928,7 +949,7 @@ QAT_CELLS = (
         assert losses[-1] < losses[0]
         """
     ),
-    md("## ONNX：QDQ 推理图"),
+    experiment("ONNX：QDQ 推理图", "QAT 结果导出为 QDQ 推理图的结构", "训练中的 FakeQuant 最终应映射为后端可识别的量化节点，节点位置决定可融合范围"),
     code(
         """
         import onnx
@@ -957,7 +978,7 @@ QAT_CELLS = (
         print(onnx_node_types(qdq_path))
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "QAT 训练语义到整数后端执行图的转换", "QAT 只改善量化鲁棒性，能否提速仍取决于导出格式、算子覆盖和运行时图融合"),
     code(
         """
         probe = torch.tensor([0.2, 0.7], requires_grad=True)
@@ -988,7 +1009,7 @@ TRANSFORMER_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：RoPE 与范数保持"),
+    experiment("NumPy：RoPE 与范数保持", "RoPE 旋转位置编码的成对旋转和范数性质", "正确的旋转应改变相对相位而近似保持向量范数，维度配对或频率错误会破坏这一性质"),
     code(
         """
         def rope(x, position, base=10000.0):
@@ -1008,7 +1029,7 @@ TRANSFORMER_CELLS = (
         print("RoPE:", rotated)
         """
     ),
-    md("## PyTorch：KV Cache、MHA、MQA、GQA 与 SwiGLU"),
+    experiment("PyTorch：KV Cache、MHA、MQA、GQA 与 SwiGLU", "Transformer 中缓存、头共享和门控前馈结构", "不同注意力变体主要改变 KV 存储与带宽，SwiGLU 则通过门控增加前馈表达能力"),
     code(
         """
         def causal_attention(q, k, v):
@@ -1044,7 +1065,7 @@ TRANSFORMER_CELLS = (
         swiglu_output = swiglu(swiglu_x, swiglu_gate)
         """
     ),
-    md("## ONNX：SwiGLU 基础算子组合"),
+    experiment("ONNX：SwiGLU 基础算子组合", "SwiGLU 在 ONNX 中由基础节点分解的方式", "分解图语义清晰但性能依赖后端融合，需检查 MatMul、激活和逐元素乘能否形成高效子图"),
     code(
         """
         model_path = export_torch_model(
@@ -1060,7 +1081,7 @@ TRANSFORMER_CELLS = (
         np.testing.assert_allclose(ort_output, swiglu_output.numpy(), rtol=1e-5, atol=1e-6)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "KV Cache 布局、注意力变体和算子融合", "生成阶段常受缓存读写限制，合理的布局与融合比单独优化某个算术节点更关键"),
     code(
         """
         print("KV Cache grows linearly with sequence length and KV head count.")
@@ -1089,7 +1110,7 @@ EFFICIENT_ATTENTION_CELLS = (
         ),
     ),
     SETUP_CELL,
-    md("## NumPy：标准 Attention 的中间矩阵"),
+    experiment("NumPy：标准 Attention 的中间矩阵", "标准注意力显式分数矩阵的形状与内存规模", "序列长度增加时分数矩阵按平方增长，这正是高效注意力算法需要避免物化的中间量"),
     code(
         """
         sequence, dim = 32, 16
@@ -1101,7 +1122,7 @@ EFFICIENT_ATTENTION_CELLS = (
         print("score matrix bytes:", score_bytes)
         """
     ),
-    md("## PyTorch：scaled_dot_product_attention 与 blockwise online softmax"),
+    experiment("PyTorch：scaled_dot_product_attention 与 blockwise online softmax", "块式 online softmax 与标准注意力的数值等价性", "分块算法通过维护局部最大值和归一化统计减少峰值内存，同时应保持可接受的数值误差"),
     code(
         """
         def standard_attention(q, k, v):
@@ -1145,7 +1166,7 @@ EFFICIENT_ATTENTION_CELLS = (
         print(compare_outputs(standard.numpy(), blockwise.numpy()))
         """
     ),
-    md("## ONNX：标准 Attention 图"),
+    experiment("ONNX：标准 Attention 图", "标准注意力导出后的基础 ONNX 图结构", "导出图通常仍是 MatMul、Softmax 等节点组合，是否使用融合内核由目标运行时和图模式决定"),
     code(
         """
         class AttentionModule(torch.nn.Module):
@@ -1166,7 +1187,7 @@ EFFICIENT_ATTENTION_CELLS = (
         np.testing.assert_allclose(ort_output, standard.numpy(), rtol=1e-5, atol=1e-5)
         """
     ),
-    md("## 部署注意点"),
+    experiment("部署注意点", "教学版块式实现与融合高效注意力内核的差距", "Python 或 CPU 分块实验用于验证算法，不代表生产性能；真实收益需要后端融合内核和硬件支持"),
     code(
         """
         print("standard:", benchmark(lambda: standard_attention(q, k, v), warmup=2, iterations=10))

@@ -72,6 +72,19 @@ class OperatorNotebookBuilderTests(unittest.TestCase):
                 for term in terms:
                     self.assertIn(term, text)
 
+    def test_every_experiment_has_purpose_observations_and_interpretation(self):
+        for topic in TOPICS.values():
+            notebook = build_notebook(topic)
+            for index, cell in enumerate(notebook.cells):
+                if cell.cell_type != "code" or index == 1:
+                    continue
+
+                with self.subTest(topic=topic.slug, cell=index):
+                    narrative = str(notebook.cells[index - 1].source)
+                    for label in ("**实验目的**", "**观察重点**", "**结果解读**"):
+                        self.assertIn(label, narrative)
+                    self.assertGreater(len(narrative), 180)
+
 
 if __name__ == "__main__":
     unittest.main()
